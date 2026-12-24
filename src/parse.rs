@@ -1,6 +1,6 @@
 //! HTML parsing for officeholidays.com pages.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use scraper::{ElementRef, Html, Selector};
 
 use crate::{Holiday, HolidayKind};
@@ -20,7 +20,7 @@ fn php_trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
 }
 
-fn month_from_name(name: &str) -> Option<u32> {
+fn month_from_name(name: &str) -> Option<i8> {
     const MONTHS: [&str; 12] = [
         "january",
         "february",
@@ -44,11 +44,11 @@ fn month_from_name(name: &str) -> Option<u32> {
                 || (name.len() == 3 && month.starts_with(&name))
                 || (name == "sept" && *month == "september")
         })
-        .map(|index| index as u32 + 1)
+        .map(|index| index as i8 + 1)
 }
 
 /// Parse "<month> <day> <year>", e.g. "Jan 01 2026" or "January 1 2026".
-fn parse_month_day_year(text: &str) -> Option<NaiveDate> {
+fn parse_month_day_year(text: &str) -> Option<Date> {
     let mut parts = text.split_whitespace();
     let month = month_from_name(parts.next()?)?;
     let day = parts.next()?.parse().ok()?;
@@ -58,7 +58,7 @@ fn parse_month_day_year(text: &str) -> Option<NaiveDate> {
         return None;
     }
 
-    NaiveDate::from_ymd_opt(year, month, day)
+    Date::new(year, month, day).ok()
 }
 
 fn child_elements(element: ElementRef<'_>) -> Vec<ElementRef<'_>> {
@@ -88,7 +88,7 @@ fn holiday(row: ElementRef<'_>, year: i32) -> Option<Holiday> {
     let first_line = php_trim(&raw).split('\n').next().unwrap_or_default();
     let date = parse_month_day_year(&format!("{first_line} {year}")).or_else(|| {
         let child = child_elements(cells[1]).into_iter().next()?;
-        NaiveDate::parse_from_str(&normalized_text(child), "%Y-%m-%d").ok()
+        Date::strptime("%Y-%m-%d", normalized_text(child)).ok()
     })?;
 
     let class = row.value().attr("class").map(php_trim).unwrap_or_default();
@@ -96,8 +96,8 @@ fn holiday(row: ElementRef<'_>, year: i32) -> Option<Holiday> {
     Some(Holiday {
         day: normalized_text(cells[0]),
         date,
-        date_formatted: date.format("%d %B %Y").to_string(),
-        month: date.format("%B").to_string(),
+        date_formatted: date.strftime("%d %B %Y").to_string(),
+        month: date.strftime("%B").to_string(),
         name: normalized_text(cells[2]),
         description: normalized_text(cells[3]),
         comments: cells
@@ -150,15 +150,15 @@ mod tests {
     fn parses_short_and_long_month_names() {
         assert_eq!(
             parse_month_day_year("Jan 01 2026"),
-            NaiveDate::from_ymd_opt(2026, 1, 1)
+            Some(jiff::civil::date(2026, 1, 1))
         );
         assert_eq!(
             parse_month_day_year("September 7 2026"),
-            NaiveDate::from_ymd_opt(2026, 9, 7)
+            Some(jiff::civil::date(2026, 9, 7))
         );
         assert_eq!(
             parse_month_day_year("Sept 7 2026"),
-            NaiveDate::from_ymd_opt(2026, 9, 7)
+            Some(jiff::civil::date(2026, 9, 7))
         );
         assert_eq!(parse_month_day_year("Foo 7 2026"), None);
         assert_eq!(parse_month_day_year(" 2026"), None);

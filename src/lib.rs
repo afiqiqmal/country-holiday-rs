@@ -21,15 +21,16 @@
 
 mod error;
 mod fetch;
+mod month;
 mod parse;
 mod provider;
 
-pub use chrono::Month;
-use chrono::{Datelike, Local, NaiveDate};
+use jiff::{ZonedDateTime, civil::Date};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
 pub use error::Error;
 pub use fetch::{Fetch, HttpFetcher, Page};
+pub use month::Month;
 use provider::Provider;
 
 /// Builder for a holiday query. Call [`get`](Self::get) to run it.
@@ -108,7 +109,9 @@ impl<F: Fetch> CountryHoliday<F> {
     /// in [`Response::error_messages`] with an empty collection, and [`Response::status`] is `false`.
     pub async fn get(&self) -> Result<Response, Error> {
         let mut provider = Provider::new(&self.country, &self.fetcher)?;
-        let year = self.year.unwrap_or_else(|| Local::now().year());
+        let year = self
+            .year
+            .unwrap_or_else(|| i32::from(ZonedDateTime::now().year()));
         let mut error_messages = Vec::new();
 
         let mut data = match self.query(&mut provider, year, &mut error_messages).await {
@@ -186,7 +189,7 @@ impl<F: Fetch> CountryHoliday<F> {
 
     fn shape(&self, entries: &mut Entries) {
         if let (Some(month), Entries::Holidays(holidays)) = (self.month, &mut *entries) {
-            holidays.retain(|holiday| holiday.date.month() == month.number_from_month());
+            holidays.retain(|holiday| holiday.date.month() == month.number() as i8);
         }
 
         if self.group_by_month {
@@ -269,7 +272,7 @@ pub struct Holiday {
     /// Weekday as listed, e.g. `"Thursday"`.
     pub day: String,
     /// Serialized as `YYYY-MM-DD`.
-    pub date: NaiveDate,
+    pub date: Date,
     /// e.g. `"01 January 2026"`.
     pub date_formatted: String,
     /// e.g. `"January"`.
